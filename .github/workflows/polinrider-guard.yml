@@ -50,7 +50,10 @@ jobs:
             others=$(git for-each-ref --format='%(objectname)' refs/remotes/origin/ | grep -v "^$AFTER$" || true)
             commits=$(git rev-list --max-count=500 "$AFTER" ${others:+--not $others})
           else
-            commits=$(git rev-list --max-count=500 "$BEFORE..$AFTER" 2>/dev/null || git rev-list --max-count=50 "$AFTER")
+            # After a force-push the old tip is on no branch, so fetch it by hash. Without it,
+            # old history would be rescanned and a clean restore would be "undone".
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch -q origin "$BEFORE" || true
+            commits=$(git rev-list --max-count=500 "$BEFORE..$AFTER" 2>/dev/null || git rev-list --max-count=1 "$AFTER")
           fi
           echo "Commits to scan: $(echo "$commits" | grep -c . || true)"
           tmp=$(mktemp -d)
@@ -64,7 +67,7 @@ jobs:
           c2=0; bash "$SCANNER" --path . --fail-on infected > tip-report.txt 2>&1 || c2=$?
           cat commits-report.txt tip-report.txt
           if [[ $c1 -eq 2 || $c2 -eq 2 ]]; then
-            { grep -h '^INFECTED' commits-report.txt | sed "s#$tmp/##"; grep -h '^INFECTED' tip-report.txt; } | cut -c1-200 | head -30 > findings.txt
+            { grep -h '^INFECTED' commits-report.txt | sed "s#$tmp/##"; grep -h '^INFECTED' tip-report.txt || true; } | cut -c1-200 | head -30 > findings.txt
             echo "infected=true" >> "$GITHUB_OUTPUT"
           elif [[ $c1 -ne 0 || $c2 -ne 0 ]]; then
             echo "::warning::Scanner could not finish (codes $c1/$c2)."
