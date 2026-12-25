@@ -60,8 +60,8 @@ jobs:
               git show "$c:$f" > "$tmp/$c/$f" 2>/dev/null || true
             done
           done
-          bash "$SCANNER" --path "$tmp" --fail-on infected > commits-report.txt 2>&1; c1=$?
-          bash "$SCANNER" --path . --fail-on infected > tip-report.txt 2>&1; c2=$?
+          c1=0; bash "$SCANNER" --path "$tmp" --fail-on infected > commits-report.txt 2>&1 || c1=$?
+          c2=0; bash "$SCANNER" --path . --fail-on infected > tip-report.txt 2>&1 || c2=$?
           cat commits-report.txt tip-report.txt
           if [[ $c1 -eq 2 || $c2 -eq 2 ]]; then
             { grep -h '^INFECTED' commits-report.txt | sed "s#$tmp/##"; grep -h '^INFECTED' tip-report.txt; } | cut -c1-200 | head -30 > findings.txt
@@ -121,12 +121,14 @@ jobs:
       - name: Scan every branch
         id: scan
         run: |
-          git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
-          bash .github/polinrider/scan-workspace.sh --path . --all-refs --fail-on infected > report.txt 2>&1; code=$?
+          # fetch-depth: 0 already fetched every branch, so no second fetch (it has no token here).
+          code=0; bash .github/polinrider/scan-workspace.sh --path . --all-refs --fail-on infected > report.txt 2>&1 || code=$?
           cat report.txt
           if [[ $code -eq 2 ]]; then
             grep '^INFECTED' report.txt | cut -c1-200 | head -40 > findings.txt
             echo "infected=true" >> "$GITHUB_OUTPUT"
+          elif [[ $code -ne 0 ]]; then
+            echo "::error::Scanner could not finish (code $code)."; exit 1
           fi
 
       - name: Open or update the alert issue
